@@ -1,10 +1,12 @@
 using Scalar.AspNetCore;
+using WarrantHedge.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // =====Add services to the container. =====
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
+builder.Services.AddSingleton<HedgeCalculator>();
 
 var app = builder.Build();
 

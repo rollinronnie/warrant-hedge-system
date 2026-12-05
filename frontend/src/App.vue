@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from "vue";
 import WarrantList from "./components/WarrantList.vue";
+import CalcPanel from "./components/CalcPanel.vue";
 
 const selected = ref(null);
 
@@ -22,7 +23,7 @@ function onSelect(warrant) {
 
     <main class="main">
       <el-empty v-if="!selected" description="請從左側選擇一檔權證" />
-      <div v-else>已選擇：{{ selected.warrantId }}</div>
+      <CalcPanel v-else :key="selected.warrantId" :warrant="selected" />
     </main>
   </div>
 </template>

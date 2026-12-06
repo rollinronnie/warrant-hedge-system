@@ -5,7 +5,7 @@ async function request(path, options = {}) {
   try {
     response = await fetch(BASE_URL + path, options);
   } catch {
-    throw new Error("無法連線到伺服器，請確認後端已啟動");
+    throw new Error("無法連線到伺服器，請稍候再試");
   }
 
   const data = await response.json().catch(() => null);

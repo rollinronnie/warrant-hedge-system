@@ -1,11 +1,15 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from "vue";
-import { calculate } from "../api";
+import { ElMessage } from "element-plus";
+import { calculate, saveTrial } from "../api";
 import { formatNumber } from "../format";
 
 const props = defineProps({
   warrant: { type: Object, required: true },
 });
+
+// 存檔成功時通知父元件（App 會重新載入歷史紀錄）
+const emit = defineEmits(["saved"]);
 
 const priceText = ref(""); // 輸入框的文字
 const priceError = ref(""); // 就地錯誤提示（顯示在輸入框下方）
@@ -13,6 +17,10 @@ const result = ref(null); // 試算結果
 const calculating = ref(false);
 let debounceTimer = null;
 let requestSeq = 0; // 請求序號：只採用最新一次請求的結果
+
+const saving = ref(false);
+let idempotencyKey = null; // 冪等鍵：同一筆試算結果共用一個 key，算出新結果才換新的
+let lastLogId = null; // 上次儲存回傳的紀錄編號，用來判斷是不是重複送出
 
 const isCall = computed(() => props.warrant.warrantType === "CALL");
 
@@ -55,7 +63,10 @@ async function runCalculate(price) {
   calculating.value = true;
   try {
     const data = await calculate(props.warrant.warrantId, price);
-    if (seq === requestSeq) result.value = data;
+    if (seq === requestSeq) {
+      result.value = data;
+      idempotencyKey = null; // 新的試算結果，下次儲存用新的 key
+    }
   } catch (err) {
     if (seq === requestSeq) {
       result.value = null;
@@ -63,6 +74,35 @@ async function runCalculate(price) {
     }
   } finally {
     if (seq === requestSeq) calculating.value = false;
+  }
+}
+
+async function onSave() {
+  if (!result.value || saving.value) return;
+
+  saving.value = true;
+  idempotencyKey ??= crypto.randomUUID(); // 沒有 key 才產生，失敗重試時沿用
+  try {
+    // 送出「畫面上這筆結果」的股價；計算結果由後端重算
+    const log = await saveTrial(
+      props.warrant.warrantId,
+      result.value.marketPrice,
+      idempotencyKey,
+    );
+    if (log.logId === lastLogId) {
+      // 同一個 key 重送：後端回傳的是第一次那筆，沒有新增
+      ElMessage.info("這筆試算已經儲存過，未重複寫入");
+    } else {
+      lastLogId = log.logId;
+      ElMessage.success(
+        `已儲存：建議${hedgeDirection.value}現股 ${formatNumber(log.hedgeQty, 2)} 張`,
+      );
+      emit("saved");
+    }
+  } catch (err) {
+    ElMessage.error(`儲存失敗：${err.message}`);
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -135,6 +175,18 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
         </div>
       </div>
     </div>
+    <!-- 儲存：送出期間 loading 並停用，避免連點 -->
+    <div class="actions">
+      <el-button
+        type="primary"
+        :loading="saving"
+        :disabled="!result || calculating"
+        @click="onSave"
+      >
+        儲存試算結果
+      </el-button>
+      <span v-if="!result" class="hint">請先輸入標的股價</span>
+    </div>
   </el-card>
 </template>
 
@@ -186,5 +238,15 @@ onBeforeUnmount(() => clearTimeout(debounceTimer));
 }
 .highlight .value {
   color: var(--el-color-primary);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+.hint {
+  font-size: 13px;
+  color: #909399;
 }
 </style>
